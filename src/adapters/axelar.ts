@@ -52,6 +52,9 @@ export interface AxelarOptions {
    *  execution units — so we report the route but withhold a (fictitious) USD gas
    *  rather than rank on it. Lower-cased. */
   gmpOnlyDests: Set<string>;
+  /** Operator chain keys the direct adapter must not serve (Stellar is
+   *  covered through Squid / Axelar ITS Hub instead). Lower-cased. */
+  skipChains?: Set<string>;
 }
 
 function toEnv(s: string): Environment {
@@ -92,6 +95,12 @@ export class AxelarAdapter implements BridgeAdapter {
   }
 
   supports(req: BridgeRequest): boolean {
+    // Stellar legs are served through Squid (Axelar ITS Hub); the direct
+    // adapter has no Stellar gateway asset and would only emit noise.
+    const skip = this.opts.skipChains;
+    if (skip && (skip.has(req.from.chain.toLowerCase()) || skip.has(req.to.chain.toLowerCase()))) {
+      return false;
+    }
     return (
       this.opts.chainMap[req.from.chain] !== undefined &&
       this.opts.chainMap[req.to.chain] !== undefined

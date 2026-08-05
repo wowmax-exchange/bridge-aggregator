@@ -57,9 +57,17 @@ export class BridgeAggregator {
       return { bridge: usable[i]!.id, ok: false, reason: String(s.reason) };
     });
 
-    // Adapters that don't support the request at all are reported too.
+    // Adapters that don't support the request at all are reported too, so the
+    // ranking always explains why an option is missing. Exception: adapters
+    // listed in CC_SILENT_UNSUPPORTED are deliberately scoped away from some
+    // routes (e.g. the direct Axelar adapter on Stellar, which Squid serves
+    // through the ITS Hub) — reporting them would be noise, not information.
+    const silent = new Set(
+      (process.env["CC_SILENT_UNSUPPORTED"] ?? "axelar")
+        .split(",").map((x) => x.trim().toLowerCase()).filter(Boolean),
+    );
     for (const a of this.adapters) {
-      if (!usable.includes(a)) {
+      if (!usable.includes(a) && !silent.has(a.id.toLowerCase())) {
         results.push({ bridge: a.id, ok: false, reason: "unsupported route (chains/tokens not wired)" });
       }
     }

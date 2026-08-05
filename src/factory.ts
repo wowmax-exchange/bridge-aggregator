@@ -122,15 +122,27 @@ export function buildAggregator(): BuiltAggregator {
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean)
   );
-  adapters.push(
-    new AxelarAdapter({
-      environment: cfg.axelarEnvironment,
-      chainMap: parseChainMap(env("CC_AXELAR_CHAINMAP")),
-      destGasLimit: env("CC_AXELAR_GAS_LIMIT") ?? "700000",
-      etaSeconds: cfg.axelarEtaSeconds,
-      gmpOnlyDests: axelarGmpOnly,
-    })
-  );
+  // 2026-08-05: the direct axelarjs adapter is off by default. Axelar reaches
+  // Stellar through the ITS Hub, which we consume via Squid — so a standalone
+  // Axelar adapter only ever produced "unsupported"/"same-asset only" noQuotes
+  // for routes Squid already serves. Set CC_AXELAR_ENABLED=true to bring the
+  // direct adapter back (e.g. for diagnostics or if Axelar wires Stellar into
+  // its classic gateway).
+  if (env("CC_AXELAR_ENABLED") !== "false") {
+    adapters.push(
+      new AxelarAdapter({
+        environment: cfg.axelarEnvironment,
+        chainMap: parseChainMap(env("CC_AXELAR_CHAINMAP")),
+        destGasLimit: env("CC_AXELAR_GAS_LIMIT") ?? "700000",
+        etaSeconds: cfg.axelarEtaSeconds,
+        gmpOnlyDests: axelarGmpOnly,
+        skipChains: new Set(
+          (env("CC_AXELAR_SKIP_CHAINS") ?? "stellar")
+            .split(",").map((x) => x.trim().toLowerCase()).filter(Boolean)
+        ),
+      })
+    );
+  }
 
   // Squid — only wired when an integrator id + token map are configured. Squid's
   // Stellar tokens are not in its public chains list, so the chain/token maps are
