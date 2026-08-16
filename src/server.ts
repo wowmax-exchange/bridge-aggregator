@@ -165,6 +165,7 @@ interface QuoteBody {
   sender?: string;
   recipient?: string;
   slippageBps?: number;
+  confidential?: boolean;
 }
 
 function badRequest(res: Response, msg: string): void {
@@ -279,6 +280,7 @@ app.post("/bridge/quote-compat", async (req: Request, res: Response) => {
     sender: b.sender!,
     recipient: b.recipient!,
     slippageBps: b.slippageBps,
+    confidential: b.confidential === true,
   };
 
   // Fast mode: rank Near only and skip composites. The UI calls this first for
@@ -293,8 +295,29 @@ app.post("/bridge/quote-compat", async (req: Request, res: Response) => {
   // being signed (fast), instead of recomputing every path.
   const onlyRaw = (req.body as Record<string, unknown>).onlyBridge;
   const onlyBridge = typeof onlyRaw === "string" ? legOf(onlyRaw) : undefined;
-  const onlyDirect = fast ? ["near-intents"] : onlyBridge ? [onlyBridge] : undefined;
-  const skipComposites = fast || !!onlyBridge;
+
+  // Confidential swaps collapse the whole pass to near-intents. Aurora's private
+  // shard is the only path that hides the origin and the route: ranking Squid or
+  // Allbridge alongside it could hand a PUBLIC route to a user who asked for a
+  // private one, and a composite's Stellar leg settles publicly and would expose
+  // the intermediate hop. So confidentiality overrides preferBridge/onlyBridge
+  // rather than competing with them, and composites are off unconditionally.
+  const confidential = bridgeReq.confidential === true;
+  if (confidential && onlyBridge && onlyBridge !== "near-intents") {
+    return badRequest(
+      res,
+      `confidential quotes are served by near-intents only; onlyBridge=${onlyBridge} cannot be honoured`,
+    );
+  }
+
+  const onlyDirect = confidential
+    ? ["near-intents"]
+    : fast
+      ? ["near-intents"]
+      : onlyBridge
+        ? [onlyBridge]
+        : undefined;
+  const skipComposites = confidential || fast || !!onlyBridge;
 
   try {
     const [direct, composites] = await Promise.all([

@@ -36,6 +36,14 @@ export interface BridgeRequest {
   recipient: string;
   /** Slippage in basis points; adapter default applies when omitted. */
   slippageBps?: number;
+  /**
+   * Confidential swap (Aurora Intents private shard). Only the near-intents
+   * adapter can honour it; every other bridge would settle publicly. Callers
+   * that set this MUST also restrict the pass to near-intents and skip
+   * composites — a composite's second leg runs publicly on Stellar and would
+   * expose the intermediate hop. See the quote-compat handler in server.ts.
+   */
+  confidential?: boolean;
 }
 
 export interface BridgeQuote {

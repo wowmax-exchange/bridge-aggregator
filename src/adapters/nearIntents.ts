@@ -188,6 +188,12 @@ export class NearIntentsAdapter implements BridgeAdapter {
         deadline: new Date(Date.now() + 20 * 60 * 1000).toISOString(),
         quoteWaitingTimeMs: this.opts.quoteWaitingTimeMs,
         referral: this.opts.referral,
+        // Confidential swaps: routed through Aurora's private NEAR shard, which
+        // hides the origin wallet and the routing trail. The gateway validates
+        // the mode, refuses it on a non-Aurora upstream, and verifies the
+        // upstream echo before returning — so a 200 here already means the
+        // quote is genuinely confidential and this adapter needs no re-check.
+        ...(req.confidential ? { confidentiality: "advanced" } : {}),
       };
 
       const res = await axios.post<OneClickQuoteResponse>(`${this.opts.gatewayUrl}/v0/quote`, params, {
