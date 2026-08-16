@@ -52,7 +52,21 @@ export class AllbridgeAdapter implements BridgeAdapter {
   }
 
   supports(req: BridgeRequest): boolean {
-    return this.opts.chainMap[req.from.chain] !== undefined && this.opts.chainMap[req.to.chain] !== undefined;
+    const from = this.opts.chainMap[req.from.chain];
+    const to = this.opts.chainMap[req.to.chain];
+    if (from === undefined || to === undefined) return false;
+    // 2026-08-02: the Allbridge Core API rejects both pool messengers
+    // ("Allbridge and Wormhole messengers are not supported" on /receive-fee)
+    // and quotes 0 for every SRB route; CCTP / CCTP_V2 / OFT / xReserve do not
+    // cover Stellar (verified on SDK 3.32.0 and 3.32.1, full messenger matrix,
+    // both directions). Until Allbridge revives Stellar, SRB legs are disabled
+    // so the ranking shows a clean "unsupported route" instead of a 400 —
+    // this also stops composite legs (composite.ts gates on supports()).
+    // Re-enable with CC_ALLBRIDGE_SRB_ENABLED=true once their side works.
+    if (process.env["CC_ALLBRIDGE_SRB_ENABLED"] !== "true" && (String(from) === "SRB" || String(to) === "SRB")) {
+      return false;
+    }
+    return true;
   }
 
   private async chainMap(): Promise<ChainDetailsMap> {
