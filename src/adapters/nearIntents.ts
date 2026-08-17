@@ -181,30 +181,26 @@ export class NearIntentsAdapter implements BridgeAdapter {
         depositType: "ORIGIN_CHAIN",
         destinationAsset: dstTok.assetId,
         amount: amountSmallest,
-        // Refund routing. A confidential swap MUST refund into the confidential
-        // Intents balance, not publicly on the origin chain: ORIGIN_CHAIN would
-        // send the money straight back to the origin wallet, re-establishing on
-        // chain exactly the origin<->destination link the private shard hides —
-        // a failed swap would undo the privacy of a successful one. Confirmed
-        // by Aurora 2026-08-17.
+        // Refund routing on a confidential swap, EVM origins only.
         //
-        // refundTo stays the origin EVM address either way, but CONFIDENTIAL_INTENTS
-        // requires it LOWERCASED (NEAR Intents account abstraction resolves
-        // accounts by exact string; a checksummed address is rejected with
-        // "refundTo is not valid"). ORIGIN_CHAIN accepts either casing, so the
-        // lowercasing is scoped to the confidential branch rather than applied
-        // globally — measured on both refund types, 2026-08-17.
-        refundType: req.confidential ? "CONFIDENTIAL_INTENTS" : "ORIGIN_CHAIN",
-        // Lowercasing applies to EVM addresses ONLY. Stellar (and Tron base58)
-        // addresses are case-SENSITIVE, and Aurora does not validate them in
-        // this field: a lowercased Stellar address is accepted with a 200 while
-        // the correctly-cased one is rejected — measured 2026-08-17. Lowercasing
-        // unconditionally therefore produced a valid-looking quote whose refund
-        // would go to an account that does not exist. Scope it by format.
-        refundTo:
-          req.confidential && /^0x[0-9a-fA-F]{40}$/.test(req.sender)
-            ? req.sender.toLowerCase()
-            : req.sender,
+        // CONFIDENTIAL_INTENTS refunds into the confidential Intents balance, so
+        // a failed swap does not publicly repay the origin wallet and re-link
+        // origin<->destination. But Aurora requires refundTo LOWERCASED for that
+        // refund type (NEAR Intents resolves accounts by exact string), and that
+        // rule only makes sense for EVM: Stellar and Tron addresses are
+        // case-sensitive, so the lowercased form is a DIFFERENT, non-existent
+        // account. Measured 2026-08-17 — Aurora rejects the correctly-cased
+        // Stellar address with 400 and accepts the lowercased one with 200,
+        // which would have sent refunds nowhere.
+        //
+        // So non-EVM origins stay on ORIGIN_CHAIN for now: the swap itself is
+        // still confidential, only a REFUND (i.e. a failed swap) is public.
+        // A working private swap with that one residual leak beats no private
+        // swap at all — Stellar incognito worked this way all morning. Revisit
+        // once Aurora says what refundTo should be for case-sensitive chains.
+        ...(req.confidential && /^0x[0-9a-fA-F]{40}$/.test(req.sender)
+          ? { refundType: "CONFIDENTIAL_INTENTS", refundTo: req.sender.toLowerCase() }
+          : { refundType: "ORIGIN_CHAIN", refundTo: req.sender }),
         recipientType: "DESTINATION_CHAIN",
         recipient: req.recipient,
         deadline: new Date(Date.now() + 20 * 60 * 1000).toISOString(),
