@@ -181,8 +181,21 @@ export class NearIntentsAdapter implements BridgeAdapter {
         depositType: "ORIGIN_CHAIN",
         destinationAsset: dstTok.assetId,
         amount: amountSmallest,
-        refundType: "ORIGIN_CHAIN",
-        refundTo: req.sender,
+        // Refund routing. A confidential swap MUST refund into the confidential
+        // Intents balance, not publicly on the origin chain: ORIGIN_CHAIN would
+        // send the money straight back to the origin wallet, re-establishing on
+        // chain exactly the origin<->destination link the private shard hides —
+        // a failed swap would undo the privacy of a successful one. Confirmed
+        // by Aurora 2026-08-17.
+        //
+        // refundTo stays the origin EVM address either way, but CONFIDENTIAL_INTENTS
+        // requires it LOWERCASED (NEAR Intents account abstraction resolves
+        // accounts by exact string; a checksummed address is rejected with
+        // "refundTo is not valid"). ORIGIN_CHAIN accepts either casing, so the
+        // lowercasing is scoped to the confidential branch rather than applied
+        // globally — measured on both refund types, 2026-08-17.
+        refundType: req.confidential ? "CONFIDENTIAL_INTENTS" : "ORIGIN_CHAIN",
+        refundTo: req.confidential ? req.sender.toLowerCase() : req.sender,
         recipientType: "DESTINATION_CHAIN",
         recipient: req.recipient,
         deadline: new Date(Date.now() + 20 * 60 * 1000).toISOString(),
