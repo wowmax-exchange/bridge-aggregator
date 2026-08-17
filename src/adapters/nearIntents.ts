@@ -195,7 +195,16 @@ export class NearIntentsAdapter implements BridgeAdapter {
         // lowercasing is scoped to the confidential branch rather than applied
         // globally — measured on both refund types, 2026-08-17.
         refundType: req.confidential ? "CONFIDENTIAL_INTENTS" : "ORIGIN_CHAIN",
-        refundTo: req.confidential ? req.sender.toLowerCase() : req.sender,
+        // Lowercasing applies to EVM addresses ONLY. Stellar (and Tron base58)
+        // addresses are case-SENSITIVE, and Aurora does not validate them in
+        // this field: a lowercased Stellar address is accepted with a 200 while
+        // the correctly-cased one is rejected — measured 2026-08-17. Lowercasing
+        // unconditionally therefore produced a valid-looking quote whose refund
+        // would go to an account that does not exist. Scope it by format.
+        refundTo:
+          req.confidential && /^0x[0-9a-fA-F]{40}$/.test(req.sender)
+            ? req.sender.toLowerCase()
+            : req.sender,
         recipientType: "DESTINATION_CHAIN",
         recipient: req.recipient,
         deadline: new Date(Date.now() + 20 * 60 * 1000).toISOString(),
