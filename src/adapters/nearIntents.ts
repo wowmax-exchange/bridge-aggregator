@@ -181,26 +181,22 @@ export class NearIntentsAdapter implements BridgeAdapter {
         depositType: "ORIGIN_CHAIN",
         destinationAsset: dstTok.assetId,
         amount: amountSmallest,
-        // Refund routing on a confidential swap, EVM origins only.
+        // Refund routing: ORIGIN_CHAIN for everyone, including confidential swaps.
         //
-        // CONFIDENTIAL_INTENTS refunds into the confidential Intents balance, so
-        // a failed swap does not publicly repay the origin wallet and re-link
-        // origin<->destination. But Aurora requires refundTo LOWERCASED for that
-        // refund type (NEAR Intents resolves accounts by exact string), and that
-        // rule only makes sense for EVM: Stellar and Tron addresses are
-        // case-sensitive, so the lowercased form is a DIFFERENT, non-existent
-        // account. Measured 2026-08-17 — Aurora rejects the correctly-cased
-        // Stellar address with 400 and accepts the lowercased one with 200,
-        // which would have sent refunds nowhere.
+        // CONFIDENTIAL_INTENTS would keep a failed swap's refund inside the
+        // private shard instead of publicly repaying the origin wallet, which is
+        // better for privacy — but we have no UI for that balance. The money is
+        // not lost (Aurora exposes it via depositType: CONFIDENTIAL_INTENTS),
+        // yet from our app it is invisible and unspendable: the user would see a
+        // failed swap, no refund on their wallet, and nowhere to look. A rare
+        // public refund beats funds landing somewhere the user cannot reach.
         //
-        // So non-EVM origins stay on ORIGIN_CHAIN for now: the swap itself is
-        // still confidential, only a REFUND (i.e. a failed swap) is public.
-        // A working private swap with that one residual leak beats no private
-        // swap at all — Stellar incognito worked this way all morning. Revisit
-        // once Aurora says what refundTo should be for case-sensitive chains.
-        ...(req.confidential && /^0x[0-9a-fA-F]{40}$/.test(req.sender)
-          ? { refundType: "CONFIDENTIAL_INTENTS", refundTo: req.sender.toLowerCase() }
-          : { refundType: "ORIGIN_CHAIN", refundTo: req.sender }),
+        // Re-enable this together with a confidential-balance UI (see also the
+        // lowercase constraint: CONFIDENTIAL_INTENTS demands a lowercased
+        // refundTo, which is fine for EVM but produces a non-existent account on
+        // case-sensitive chains like Stellar — measured 2026-08-17).
+        refundType: "ORIGIN_CHAIN",
+        refundTo: req.sender,
         recipientType: "DESTINATION_CHAIN",
         recipient: req.recipient,
         deadline: new Date(Date.now() + 20 * 60 * 1000).toISOString(),
