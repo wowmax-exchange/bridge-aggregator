@@ -193,7 +193,13 @@ export class NearIntentsAdapter implements BridgeAdapter {
         // the mode, refuses it on a non-Aurora upstream, and verifies the
         // upstream echo before returning — so a 200 here already means the
         // quote is genuinely confidential and this adapter needs no re-check.
-        ...(req.confidential ? { confidentiality: "advanced" } : {}),
+        // "basic", not "advanced": Aurora confirmed on 2026-08-17 that the two
+        // are functionally identical today and that advanced is where future
+        // confidentiality features will land. They recommend basic, and we
+        // agree — an upstream that silently changes behaviour under us in
+        // production is a liability. Switching back is one word here plus the
+        // matching value on the client; the gateway accepts either.
+        ...(req.confidential ? { confidentiality: "basic" } : {}),
       };
 
       const res = await axios.post<OneClickQuoteResponse>(`${this.opts.gatewayUrl}/v0/quote`, params, {
