@@ -49,6 +49,19 @@ The service binds to localhost by default; in production the WOWMAX API
 gateway proxies it at
 `https://api-gateway.wowmax.exchange/crosschain/v0/bridge/*`.
 
+## Confidential swaps
+
+`POST /bridge/quote`, `/bridge/quote-compat` and `/bridge/execute` accept
+`"confidential": true` (a real boolean — anything else is a 400). A
+confidential request is served by **near-intents only**, via Aurora Intents'
+private shard (`confidentiality: "basic"` upstream): composites are off, and a
+request that pins another bridge (`onlyBridge` / `bridge`) is refused rather
+than answered with a public route. The flag is echoed back — `request.confidential`
+(quote), `quoteRequest.confidential` (quote-compat), `confidential` (execute) —
+so clients can verify it. Refunds of a failed confidential swap go back to the
+origin wallet (`refundType: ORIGIN_CHAIN`). For Stellar-origin Near deposits,
+pass the deposit `memo` to `GET /bridge/status`.
+
 ## Configuration
 
 Fully environment-driven — endpoints, chain maps, token maps, ranking policy

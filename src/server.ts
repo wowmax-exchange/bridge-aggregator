@@ -19,6 +19,7 @@ import { SquidAdapter } from "./adapters/squid.js";
 import { env } from "./config.js";
 import type { BridgeRequest, RankedQuoteLike, BridgeAdapter } from "./types.js";
 import { probeCapacityUsd } from "./capacityProbe.js";
+import { CONFIDENTIAL_BRIDGE, confidentialBridgeConflict, parseConfidential } from "./confidential.js";
 
 const PORT = Number(env("BRIDGE_SERVICE_PORT") ?? "8085");
 const HOST = env("BRIDGE_SERVICE_HOST") ?? "127.0.0.1";
@@ -188,6 +189,9 @@ app.post("/bridge/quote", async (req: Request, res: Response) => {
     return badRequest(res, `missing fields: ${missing.join(", ")}`);
   }
 
+  const conf = parseConfidential((req.body as Record<string, unknown>).confidential);
+  if (!conf.ok) return badRequest(res, conf.error);
+
   const bridgeReq: BridgeRequest = {
     from: { chain: b.fromChain!, symbol: b.fromToken! },
     to: { chain: b.toChain!, symbol: b.toToken! },
@@ -195,18 +199,22 @@ app.post("/bridge/quote", async (req: Request, res: Response) => {
     sender: b.sender!,
     recipient: b.recipient!,
     slippageBps: b.slippageBps,
+    confidential: conf.value,
   };
 
   try {
-    // Direct ranked quotes + composites in parallel.
+    // Direct ranked quotes + composites in parallel. A confidential request is
+    // ranked on near-intents alone and never gets composites (confidential.ts).
     const [direct, composites] = await Promise.all([
-      built.aggregator.quoteAll(bridgeReq),
-      buildComposites(bridgeReq, built.aggregator.allAdapters(), {
-        routerV2Url: built.routerV2Url,
-        stellarNetwork: built.stellarNetwork,
-        intermediateStables: INTERMEDIATE_STABLES,
-        routerLegEtaSeconds: ROUTER_LEG_ETA_SECONDS,
-      }),
+      built.aggregator.quoteAll(bridgeReq, conf.value ? [CONFIDENTIAL_BRIDGE] : undefined),
+      conf.value
+        ? Promise.resolve([] as Awaited<ReturnType<typeof buildComposites>>)
+        : buildComposites(bridgeReq, built.aggregator.allAdapters(), {
+            routerV2Url: built.routerV2Url,
+            stellarNetwork: built.stellarNetwork,
+            intermediateStables: INTERMEDIATE_STABLES,
+            routerLegEtaSeconds: ROUTER_LEG_ETA_SECONDS,
+          }),
     ]);
 
     // Merge direct ranked quotes and composites on one net-USD axis for display.
@@ -273,6 +281,9 @@ app.post("/bridge/quote-compat", async (req: Request, res: Response) => {
     return badRequest(res, `missing fields: ${missing.join(", ")}`);
   }
 
+  const conf = parseConfidential((req.body as Record<string, unknown>).confidential);
+  if (!conf.ok) return badRequest(res, conf.error);
+
   const bridgeReq: BridgeRequest = {
     from: { chain: b.fromChain!, symbol: b.fromToken! },
     to: { chain: b.toChain!, symbol: b.toToken! },
@@ -280,7 +291,7 @@ app.post("/bridge/quote-compat", async (req: Request, res: Response) => {
     sender: b.sender!,
     recipient: b.recipient!,
     slippageBps: b.slippageBps,
-    confidential: b.confidential === true,
+    confidential: conf.value,
   };
 
   // Fast mode: rank Near only and skip composites. The UI calls this first for
@@ -636,6 +647,11 @@ app.post("/bridge/execute", async (req: Request, res: Response) => {
 
   const bridge = b.bridge ?? "near-intents";
 
+  const conf = parseConfidential((req.body as Record<string, unknown>).confidential);
+  if (!conf.ok) return badRequest(res, conf.error);
+  const conflict = confidentialBridgeConflict(conf.value, bridge);
+  if (conflict) return badRequest(res, conflict);
+
   const bridgeReq: BridgeRequest = {
     from: { chain: b.fromChain!, symbol: b.fromToken! },
     to: { chain: b.toChain!, symbol: b.toToken! },
@@ -643,6 +659,7 @@ app.post("/bridge/execute", async (req: Request, res: Response) => {
     sender: b.sender!,
     recipient: b.recipient!,
     slippageBps: b.slippageBps,
+    confidential: conf.value,
   };
 
   // --- Near: deposit + memo model (Stage 2A) ---
@@ -658,6 +675,7 @@ app.post("/bridge/execute", async (req: Request, res: Response) => {
       return res.json({
         bridge,
         model: "deposit",
+        confidential: bridgeReq.confidential === true,
         handle,
         deposit: {
           address: handle.id,
@@ -820,7 +838,17 @@ app.get("/bridge/status", async (req: Request, res: Response) => {
   }
 
   try {
-    const st = await adapter.status({ bridge: bridge as never, id, srcTxHash, chainSymbolForStatus });
+    // Stellar-origin Near deposits share one address; the memo is the per-swap
+    // key. Without it the upstream 404s and the transfer reads "pending" forever.
+    const memoRaw = req.query.memo ?? req.query.depositMemo;
+    const memo = memoRaw ? String(memoRaw) : undefined;
+    const st = await adapter.status({
+      bridge: bridge as never,
+      id,
+      srcTxHash,
+      chainSymbolForStatus,
+      meta: memo ? { memo } : undefined,
+    });
     res.json({ bridge, id, ...st });
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
